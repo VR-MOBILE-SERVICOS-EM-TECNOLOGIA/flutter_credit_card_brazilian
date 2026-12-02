@@ -1,6 +1,6 @@
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_credit_card_brazilian/flutter_credit_card.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() => runApp(const MySample());
 
