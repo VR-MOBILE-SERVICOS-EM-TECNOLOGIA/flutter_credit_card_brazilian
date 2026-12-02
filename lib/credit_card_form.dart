@@ -1,8 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_credit_card_brazilian/flutter_credit_card.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 class UpperCaseTextFormatter extends TextInputFormatter {
   @override
@@ -173,6 +175,7 @@ class CreditCardForm extends StatefulWidget {
     this.invalidCnpjWidget,
     this.creditCardFormScrollController,
     this.fontSizeFactor = 17,
+    this.textFieldsFontSizeFactor = 20,
     this.textFieldsContentPadding,
   });
 
@@ -201,7 +204,14 @@ class CreditCardForm extends StatefulWidget {
   final Widget? invalidCpfWidget;
   final Widget? invalidCnpjWidget;
   final ScrollController? creditCardFormScrollController;
+  /// Fator do tamanho da fonte dos textos de modalidade (radios de
+  /// Alimentação/Refeição), proporcional à altura do formulário.
   final int fontSizeFactor;
+  /// Fator do tamanho da fonte dos campos (label, hint e texto digitado),
+  /// proporcional à altura do formulário (mesma escala de [fontSizeFactor]).
+  final double textFieldsFontSizeFactor;
+  /// Padding interno dos campos. A parte vertical é limitada ao espaço
+  /// disponível na altura do campo, para manter o texto centralizado.
   final EdgeInsetsGeometry? textFieldsContentPadding;
 
   @override
@@ -219,6 +229,8 @@ class CreditCardFormState extends State<CreditCardForm> {
   int? voucherTypeSelected;
   Color? themeColor;
   TextStyle? textStyle;
+  late TextStyle labelHintStyle;
+  late TextStyle inputTextStyle;
   bool isCardNumberInvalid = false;
   bool isExpiryDateInvalid = false;
   bool isDateExpired = false;
@@ -422,6 +434,31 @@ class CreditCardFormState extends State<CreditCardForm> {
     super.didChangeDependencies();
   }
 
+  /// Limita o padding vertical de [CreditCardForm.textFieldsContentPadding]
+  /// ao que cabe em [slotHeight]. Quando o padding + a linha de texto
+  /// ultrapassam a altura do campo, o InputDecorator desloca a baseline para
+  /// cima e o label/hint deixam de ficar centralizados verticalmente.
+  EdgeInsetsGeometry? _fitContentPadding({required double slotHeight, required double lineHeightFactor}) {
+    final EdgeInsetsGeometry? padding = widget.textFieldsContentPadding;
+
+    if (padding == null) {
+      return null;
+    }
+
+    final EdgeInsets resolved = padding.resolve(Directionality.maybeOf(context));
+    final TextScaler textScaler = MediaQuery.textScalerOf(context);
+    final double lineHeight = textScaler.scale(labelHintStyle.fontSize!) * lineHeightFactor;
+    final double availableVertical = math.max(0, slotHeight - lineHeight);
+
+    if (resolved.vertical <= availableVertical) {
+      return padding;
+    }
+
+    final double scale = availableVertical / resolved.vertical;
+
+    return resolved.copyWith(top: resolved.top * scale, bottom: resolved.bottom * scale);
+  }
+
   @override
   Widget build(BuildContext context) {
     const double heightFactor = 71;
@@ -432,6 +469,23 @@ class CreditCardFormState extends State<CreditCardForm> {
     textStyle = TextStyle(
       color: Colors.black,
       fontSize: height / heightFactor * widget.fontSizeFactor,
+    );
+    // Altura de linha explícita (mesmo valor do bodyLarge do Material 3) para
+    // que a altura ocupada pelo texto seja previsível ao limitar o padding.
+    const double lineHeightFactor = 1.5;
+    // Label, hint e texto digitado compartilham o mesmo tamanho. Sem isso, o
+    // tema força o bodyLarge (16) no label, enquanto o hint e o texto digitado
+    // seguem o style do campo, e os tamanhos ficam diferentes entre si.
+    labelHintStyle = TextStyle(
+      fontSize: height / heightFactor * widget.textFieldsFontSizeFactor,
+      height: lineHeightFactor,
+    );
+    inputTextStyle = labelHintStyle.copyWith(color: Colors.black);
+    final EdgeInsetsGeometry? fieldContentPadding = _fitContentPadding(
+      // Altura útil de cada campo: altura da linha menos o padding vertical
+      // dos Containers que envolvem os TextFields.
+      slotHeight: height - 2 * (height / heightFactor * 2),
+      lineHeightFactor: lineHeightFactor,
     );
 
     return Theme(
@@ -455,14 +509,15 @@ class CreditCardFormState extends State<CreditCardForm> {
                     onChanged: checkLuhn,
                     controller: _cardNumberController,
                     cursorColor: widget.cursorColor ?? themeColor,
-                    style: textStyle,
+                    style: inputTextStyle,
                     decoration: InputDecoration(
-                      contentPadding: widget.textFieldsContentPadding,
+                      contentPadding: fieldContentPadding,
                       border: const OutlineInputBorder(),
                       labelText: localizedText.cardNumberLabel,
                       hintText: localizedText.cardNumberHint,
+                      hintStyle: labelHintStyle,
                       alignLabelWithHint: true,
-                      labelStyle: widget.invalidCardNameWidget != null || !checkLuhn(cardNumber!) ? TextStyle(color: Colors.red[800]!) : null,
+                      labelStyle: widget.invalidCardNameWidget != null || !checkLuhn(cardNumber!) ? labelHintStyle.copyWith(color: Colors.red[800]) : labelHintStyle,
                       enabledBorder: widget.invalidCardNameWidget != null || !checkLuhn(cardNumber!) ? OutlineInputBorder(
                         borderSide: BorderSide(
                           color: Colors.red[800]!
@@ -554,15 +609,16 @@ class CreditCardFormState extends State<CreditCardForm> {
                             maxLines: 1,
                             controller: _expiryDateController,
                             cursorColor: widget.cursorColor ?? themeColor,
-                            style: textStyle,
+                            style: inputTextStyle,
                             textAlignVertical: TextAlignVertical.center,
                             decoration: InputDecoration(
-                              contentPadding: widget.textFieldsContentPadding,
+                              contentPadding: fieldContentPadding,
                               border: const OutlineInputBorder(),
                               labelText: localizedText.expiryDateLabel,
                               hintText: localizedText.expiryDateHint,
+                              hintStyle: labelHintStyle,
                               alignLabelWithHint: true,
-                              labelStyle: creditCardModel!.isExpiryDateInvalid || creditCardModel!.isDateExpired ? TextStyle(color: Colors.red[800]!) : null,
+                              labelStyle: creditCardModel!.isExpiryDateInvalid || creditCardModel!.isDateExpired ? labelHintStyle.copyWith(color: Colors.red[800]) : labelHintStyle,
                               enabledBorder: creditCardModel!.isExpiryDateInvalid || creditCardModel!.isDateExpired ? OutlineInputBorder(
                                 borderSide: BorderSide(
                                   color: Colors.red[800]!
@@ -589,14 +645,16 @@ class CreditCardFormState extends State<CreditCardForm> {
                             focusNode: cvvFocusNode,
                             controller: _cvvCodeController,
                             cursorColor: widget.cursorColor ?? themeColor,
-                            style: textStyle,
+                            style: inputTextStyle,
                             textAlignVertical: TextAlignVertical.center,
                             decoration: InputDecoration(
-                              contentPadding: widget.textFieldsContentPadding,
+                              contentPadding: fieldContentPadding,
                               border: const OutlineInputBorder(),
                               labelText: localizedText.cvvLabel,
                               hintText: localizedText.cvvHint,
+                              hintStyle: labelHintStyle,
                               alignLabelWithHint: true,
+                              labelStyle: labelHintStyle,
                               isDense: true,
                             ),
                             keyboardType: TextInputType.number,
@@ -657,14 +715,16 @@ class CreditCardFormState extends State<CreditCardForm> {
                     maxLines: 1,
                     controller: _cardHolderNameController,
                     cursorColor: widget.cursorColor ?? themeColor,
-                    style: textStyle,
+                    style: inputTextStyle,
                     textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
-                      contentPadding: widget.textFieldsContentPadding,
+                      contentPadding: fieldContentPadding,
                       border: const OutlineInputBorder(),
                       labelText: localizedText.cardHolderLabel,
                       hintText: localizedText.cardHolderHint,
+                      hintStyle: labelHintStyle,
                       alignLabelWithHint: true,
+                      labelStyle: labelHintStyle,
                       isDense: true,
                     ),
                     inputFormatters: <TextInputFormatter>[LengthLimitingTextFieldFormatterFixed(20), UpperCaseTextFormatter()],
@@ -681,7 +741,7 @@ class CreditCardFormState extends State<CreditCardForm> {
                     maxLines: 1,
                     controller: _cpfCnpjController,
                     cursorColor: widget.cursorColor ?? themeColor,
-                    style: textStyle,
+                    style: inputTextStyle,
                     textAlignVertical: TextAlignVertical.center,
                     inputFormatters: <TextInputFormatter>[
                       TextInputFormatter.withFunction((TextEditingValue oldValue, TextEditingValue newValue) {
@@ -691,12 +751,13 @@ class CreditCardFormState extends State<CreditCardForm> {
                       }),
                     ],
                     decoration: InputDecoration(
-                      contentPadding: widget.textFieldsContentPadding,
+                      contentPadding: fieldContentPadding,
                       border: const OutlineInputBorder(),
                       labelText: localizedText.cpfCnpjLabelDefault,
                       hintText: localizedText.cardHolderHint,
+                      hintStyle: labelHintStyle,
                       alignLabelWithHint: true,
-                      labelStyle: !validaCpfCnpj(_cpfCnpjController.text) && (creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 11 || creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 14) ? TextStyle(color: Colors.red[800]!) : null,
+                      labelStyle: !validaCpfCnpj(_cpfCnpjController.text) && (creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 11 || creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 14) ? labelHintStyle.copyWith(color: Colors.red[800]) : labelHintStyle,
                       enabledBorder: !validaCpfCnpj(_cpfCnpjController.text) && (creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 11 || creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 14) ? OutlineInputBorder(
                         borderSide: BorderSide(
                           color: Colors.red[800]!
@@ -733,14 +794,15 @@ class CreditCardFormState extends State<CreditCardForm> {
                     onChanged: checkLuhn,
                     controller: _cardNumberController,
                     cursorColor: widget.cursorColor ?? themeColor,
-                    style: textStyle,
+                    style: inputTextStyle,
                     decoration: InputDecoration(
-                      contentPadding: widget.textFieldsContentPadding,
+                      contentPadding: fieldContentPadding,
                       border: const OutlineInputBorder(),
                       labelText: localizedText.cardNumberLabel,
                       hintText: localizedText.cardNumberHint,
+                      hintStyle: labelHintStyle,
                       alignLabelWithHint: true,
-                      labelStyle: widget.invalidCardNameWidget != null || !checkLuhn(cardNumber!) ? TextStyle(color: Colors.red[800]!) : null,
+                      labelStyle: widget.invalidCardNameWidget != null || !checkLuhn(cardNumber!) ? labelHintStyle.copyWith(color: Colors.red[800]) : labelHintStyle,
                       enabledBorder: widget.invalidCardNameWidget != null || !checkLuhn(cardNumber!) ? OutlineInputBorder(
                         borderSide: BorderSide(
                           color: Colors.red[800]!
@@ -832,15 +894,16 @@ class CreditCardFormState extends State<CreditCardForm> {
                             maxLines: 1,
                             controller: _expiryDateController,
                             cursorColor: widget.cursorColor ?? themeColor,
-                            style: textStyle,
+                            style: inputTextStyle,
                             textAlignVertical: TextAlignVertical.center,
                             decoration: InputDecoration(
-                              contentPadding: widget.textFieldsContentPadding,
+                              contentPadding: fieldContentPadding,
                               border: const OutlineInputBorder(),
                               labelText: localizedText.expiryDateLabel,
                               hintText: localizedText.expiryDateHint,
+                              hintStyle: labelHintStyle,
                               alignLabelWithHint: true,
-                              labelStyle: creditCardModel!.isExpiryDateInvalid || creditCardModel!.isDateExpired ? TextStyle(color: Colors.red[800]!) : null,
+                              labelStyle: creditCardModel!.isExpiryDateInvalid || creditCardModel!.isDateExpired ? labelHintStyle.copyWith(color: Colors.red[800]) : labelHintStyle,
                               enabledBorder: creditCardModel!.isExpiryDateInvalid || creditCardModel!.isDateExpired ? OutlineInputBorder(
                                 borderSide: BorderSide(
                                   color: Colors.red[800]!
@@ -867,14 +930,16 @@ class CreditCardFormState extends State<CreditCardForm> {
                             focusNode: cvvFocusNode,
                             controller: _cvvCodeController,
                             cursorColor: widget.cursorColor ?? themeColor,
-                            style: textStyle,
+                            style: inputTextStyle,
                             textAlignVertical: TextAlignVertical.center,
                             decoration: InputDecoration(
-                              contentPadding: widget.textFieldsContentPadding,
+                              contentPadding: fieldContentPadding,
                               border: const OutlineInputBorder(),
                               labelText: localizedText.cvvLabel,
                               hintText: localizedText.cvvHint,
+                              hintStyle: labelHintStyle,
                               alignLabelWithHint: true,
+                              labelStyle: labelHintStyle,
                               isDense: true,
                             ),
                             keyboardType: TextInputType.number,
@@ -935,14 +1000,16 @@ class CreditCardFormState extends State<CreditCardForm> {
                     maxLines: 1,
                     controller: _cardHolderNameController,
                     cursorColor: widget.cursorColor ?? themeColor,
-                    style: textStyle,
+                    style: inputTextStyle,
                     textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
-                      contentPadding: widget.textFieldsContentPadding,
+                      contentPadding: fieldContentPadding,
                       border: const OutlineInputBorder(),
                       labelText: localizedText.cardHolderLabel,
                       hintText: localizedText.cardHolderHint,
+                      hintStyle: labelHintStyle,
                       alignLabelWithHint: true,
+                      labelStyle: labelHintStyle,
                       isDense: true,
                     ),
                     inputFormatters: <TextInputFormatter>[LengthLimitingTextFieldFormatterFixed(20), UpperCaseTextFormatter()],
@@ -959,7 +1026,7 @@ class CreditCardFormState extends State<CreditCardForm> {
                     maxLines: 1,
                     controller: _cpfCnpjController,
                     cursorColor: widget.cursorColor ?? themeColor,
-                    style: textStyle,
+                    style: inputTextStyle,
                     textAlignVertical: TextAlignVertical.center,
                     inputFormatters: <TextInputFormatter>[
                       TextInputFormatter.withFunction((TextEditingValue oldValue, TextEditingValue newValue) {
@@ -969,12 +1036,13 @@ class CreditCardFormState extends State<CreditCardForm> {
                       }),
                     ],
                     decoration: InputDecoration(
-                      contentPadding: widget.textFieldsContentPadding,
+                      contentPadding: fieldContentPadding,
                       border: const OutlineInputBorder(),
                       labelText: localizedText.cpfCnpjLabelDefault,
                       hintText: localizedText.cardHolderHint,
+                      hintStyle: labelHintStyle,
                       alignLabelWithHint: true,
-                      labelStyle: !validaCpfCnpj(_cpfCnpjController.text) && (creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 11 || creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 14) ? TextStyle(color: Colors.red[800]!) : null,
+                      labelStyle: !validaCpfCnpj(_cpfCnpjController.text) && (creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 11 || creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 14) ? labelHintStyle.copyWith(color: Colors.red[800]) : labelHintStyle,
                       enabledBorder: !validaCpfCnpj(_cpfCnpjController.text) && (creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 11 || creditCardModel!.cpfCnpj!.replaceAll(RegExp(r'[^A-z|0-9]'), '').length == 14) ? OutlineInputBorder(
                         borderSide: BorderSide(
                           color: Colors.red[800]!
